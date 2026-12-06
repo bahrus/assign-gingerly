@@ -400,6 +400,86 @@
         });
 
         // ============================================================
+        // onAssigned — found through the prototype chain
+        // ============================================================
+
+        await test('onAssigned: inherited async onAssigned is called once, with this = subclass', async () => {
+            const calls = [];
+            class BaseFeature {
+                static async onAssigned(ctr, featureConfig, key) {
+                    await Promise.resolve();
+                    calls.push({ self: this, ctr, featureConfig, key });
+                }
+            }
+            class SubFeature extends BaseFeature {}
+            class TestEl extends HTMLElement {
+                static supportedFeatures = { sub: { fallbackSpawn: BaseFeature } }
+            }
+            const featureConfig = { spawn: SubFeature };
+            await customElements.assignFeatures(TestEl, { sub: featureConfig });
+            expect(calls.length).toBe(1);
+            expect(calls[0].self).toBe(SubFeature);
+            expect(calls[0].ctr).toBe(TestEl);
+            expect(calls[0].featureConfig).toBe(featureConfig);
+            expect(calls[0].key).toBe('sub');
+        });
+
+        await test('onAssigned: redeclared onAssigned calling super runs each once', async () => {
+            const calls = [];
+            class BaseFeature {
+                static async onAssigned(ctr, featureConfig, key) { calls.push('base:' + this.name); }
+            }
+            class SubFeature extends BaseFeature {
+                static async onAssigned(ctr, featureConfig, key) {
+                    calls.push('sub');
+                    await super.onAssigned(ctr, featureConfig, key);
+                }
+            }
+            class TestEl extends HTMLElement {
+                static supportedFeatures = { sub: { fallbackSpawn: BaseFeature } }
+            }
+            await customElements.assignFeatures(TestEl, { sub: { spawn: SubFeature } });
+            expect(calls).toEqual(['sub', 'base:SubFeature']);
+        });
+
+        await test('onAssigned: sequential ordering holds when inherited', async () => {
+            const order = [];
+            class BaseA {
+                static async onAssigned(ctr) {
+                    await new Promise(r => setTimeout(r, 10));
+                    ctr.suggestedByA = 'from-A';
+                    order.push('A');
+                }
+            }
+            class SubA extends BaseA {}
+            class BaseB {
+                static onAssigned(ctr) { order.push('B saw ' + ctr.suggestedByA); }
+            }
+            class SubB extends BaseB {}
+            class TestEl extends HTMLElement {
+                static supportedFeatures = {
+                    a: { fallbackSpawn: BaseA },
+                    b: { fallbackSpawn: BaseB },
+                }
+            }
+            await customElements.assignFeatures(TestEl, { a: { spawn: SubA }, b: { spawn: SubB } });
+            expect(order).toEqual(['A', 'B saw from-A']);
+        });
+
+        await test('onAssigned: class with no onAssigned anywhere still assigns', async () => {
+            class BaseFeature {}
+            class SubFeature extends BaseFeature {}
+            class TestEl extends HTMLElement {
+                static supportedFeatures = { sub: { fallbackSpawn: BaseFeature } }
+            }
+            const result = await customElements.assignFeatures(TestEl, { sub: { spawn: SubFeature } });
+            expect(result).toBeUndefined();
+            customElements.define('test-adv-no-onassigned', TestEl);
+            const el = document.createElement('test-adv-no-onassigned');
+            expect(el.sub).toBeInstanceOf(SubFeature);
+        });
+
+        // ============================================================
         // Display results
         // ============================================================
 

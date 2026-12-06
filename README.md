@@ -5253,7 +5253,7 @@ customElements.define('my-element', MyElement);
 
 **How it works:**
 
-- `assignFeatures` checks if the spawn class defines `static onAssigned` (via `Object.hasOwn`).
+- `assignFeatures` checks if the spawn class has a `static onAssigned`, either its own or inherited from a base class. A subclass of a catalog feature doesn't need to redeclare it; the base class's `onAssigned` runs with `this` set to the subclass.
 - If found, calls `SpawnClass.onAssigned(ctr, featureConfig, key)` after installing the getter.
 - If `onAssigned` returns a Promise, it is **awaited sequentially** before processing the next feature. This guarantees that features declared earlier complete their setup before later features run.
 - This sequential ordering enables inter-feature communication: Feature A can post configuration (via `suggestFeatureInfo`) that Feature B reads in its own `onAssigned`.

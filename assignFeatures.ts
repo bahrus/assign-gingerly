@@ -391,11 +391,12 @@ async function installOneFeature(
         installCallbackForwarding(ctr, key, allCallbacks);
     }
 
-    // 7. Call static onAssigned if the resolved spawn class defines it
+    // 7. Call static onAssigned if the resolved spawn class defines or inherits it.
+    //    Inherited statics count, so a subclass of a catalog feature still gets
+    //    the base class's class-level setup (with `this` bound to the subclass).
     const classCache = getOrCreateClassCache(ctr);
     const resolvedSpawn = classCache.get(key);
     if (resolvedSpawn && !isAsyncSpawn(resolvedSpawn) &&
-        Object.hasOwn(resolvedSpawn, 'onAssigned') &&
         typeof (resolvedSpawn as any).onAssigned === 'function') {
         await (resolvedSpawn as any).onAssigned(ctr, featureConfig, key);
     }
