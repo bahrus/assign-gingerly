@@ -136,3 +136,39 @@ The README still says "If no features have `onAssigned`, `assignFeatures` runs s
 
 - tree-mui `shared/SyncRoundabout.js`: the `static async onAssigned(...) { await super.onAssigned(...) }` redeclaration can be removed once this version is published and picked up.
 - el-maker NewCustomElement.md: no warning about redeclaring `onAssigned` is needed for penciled-in subclasses.
+
+## Bruce's Response II
+
+> The README still says "If no features have `onAssigned`, `assignFeatures` runs synchronously and returns `undefined`", but `assignFeatures` is now an `async function` and always returns a Promise. So test 4 checks the resolved value, not that it ran synchronously. I left that README bullet alone because it isn't part of this item, but it's out of date.
+
+Can you make sure the README.md is accurate?
+
+## Claude's Implementation Notes II
+
+**Status:** README updated. One type-only change in [assignFeatures.ts](../../../../assignFeatures.ts). `.js` not regenerated.
+
+### What was wrong
+
+Besides the "runs synchronously and returns `undefined`" bullet, the stale part was bigger: `assignFeatures` awaits `resolveAndCacheSpawns` **before** installing any getters, even when every spawn is a plain class. So the getters aren't on the prototype until at least one microtask later. Every README example that called `customElements.assignFeatures(...)` without `await`, then `define`d and used an element on the next lines, would get `undefined` for the feature.
+
+### README changes
+
+- **All examples:** `await` added to every `customElements.assignFeatures(...)` call.
+- **API reference:** the return type is now `Promise<void>` (was `Promise<void> | undefined`), commented "await it before define()".
+- **How it works, step 3:** says the getters are installed only after the spawns are resolved, with a link to the new section.
+- **Error conditions:** the first four cases now *reject* the Promise; the last two still throw from the getter on first access. The `PropertyBag` example comment changed from `// Error!` to `// Rejects!`.
+- **Important ordering:** now "Call and `await` `assignFeatures` before `customElements.define()`."
+- **Async spawn intro:** no longer says it returns a Promise only when a spawn is async.
+- **`onAssigned` section:**
+  - The usage comment is now "Resolves once every onAssigned (sync or async) has completed".
+  - The "runs synchronously and returns `undefined`" bullet is removed.
+  - The "Async spawners can't define `onAssigned`" bullet was also wrong: the class cache holds the *resolved* class, so `onAssigned` runs on lazily loaded spawns too. It's replaced with a bullet saying so.
+- **"`await` is always safe" → "Always `await` `assignFeatures`":** explains that it always returns a Promise and that errors reject. It shows the wrong form (no `await`, the feature is `undefined`) next to the right one.
+
+### Code
+
+The `CustomElementRegistry.prototype.assignFeatures` wrapper was typed `Promise<void> | undefined`. It's now `Promise<void>`, matching the `declare global` interface and what it actually returns.
+
+### Not checked
+
+Of the other docs, only `docs/withAttrs.md` had an un-awaited call, and it now has `await` too (not counting `docs/Chats`). Other repos may still call `assignFeatures` without `await`.

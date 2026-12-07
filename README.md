@@ -4080,7 +4080,7 @@ class CustomButton extends HTMLElement {
     };
 }
 
-customElements.assignFeatures(CustomButton, {
+await customElements.assignFeatures(CustomButton, {
     commandBehavior: { spawn: CommandFeatureImpl }
 });
 installForwarding(CustomButton);
@@ -4555,8 +4555,8 @@ This is useful for:
 ### How it works
 
 1. The custom element declares `static supportedFeatures` — an opt-in map of feature keys and their configuration.
-2. A consumer calls `customElements.assignFeatures(Constructor, injections)` to register implementations.
-3. Lazy getter-only properties are installed on the constructor's prototype.
+2. A consumer calls `await customElements.assignFeatures(Constructor, injections)` to register implementations.
+3. Lazy getter-only properties are installed on the constructor's prototype. This happens after the spawns are resolved, so the getters aren't there until the returned Promise settles (see [Always `await` `assignFeatures`](#always-await-assignfeatures)).
 4. On first access, the getter spawns the feature instance, validates it (optionally), caches it, and returns it.
 5. Because the property is getter-only (no setter), `assignGingerly` automatically merges into the spawned instance when assigning object values to that property.
 
@@ -4618,7 +4618,7 @@ class ClubMember extends HTMLElement {
 }
 
 // 3. Inject features before define (getters must be on prototype before instances exist)
-customElements.assignFeatures(ClubMember, {
+await customElements.assignFeatures(ClubMember, {
     photoTaker: {
         spawn: PhotoTakerImpl
     }
@@ -4650,7 +4650,7 @@ class ClubMember extends HTMLElement {
     }
 }
 
-customElements.assignFeatures(ClubMember, {
+await customElements.assignFeatures(ClubMember, {
     photoTaker: {}
 });
 
@@ -4675,7 +4675,7 @@ class PhotoTakerMock {
 }
 
 // In test setup:
-customElements.assignFeatures(ClubMember, {
+await customElements.assignFeatures(ClubMember, {
     photoTaker: { spawn: PhotoTakerMock }
 });
 
@@ -4704,7 +4704,7 @@ class ClubMember extends HTMLElement {
 }
 
 // Can assign all at once
-customElements.assignFeatures(ClubMember, {
+await customElements.assignFeatures(ClubMember, {
     photoTaker: { spawn: PhotoTakerImpl },
     badgeMaker: { spawn: BadgeMakerImpl }
 });
@@ -4712,8 +4712,8 @@ customElements.assignFeatures(ClubMember, {
 customElements.define('club-member', ClubMember);
 
 // Or incrementally (different keys each call)
-// customElements.assignFeatures(ClubMember, { photoTaker: { spawn: PhotoTakerImpl } });
-// customElements.assignFeatures(ClubMember, { badgeMaker: { spawn: BadgeMakerImpl } });
+// await customElements.assignFeatures(ClubMember, { photoTaker: { spawn: PhotoTakerImpl } });
+// await customElements.assignFeatures(ClubMember, { badgeMaker: { spawn: BadgeMakerImpl } });
 ```
 
 ### Validation
@@ -4737,7 +4737,7 @@ class ClubMember extends HTMLElement {
 
 ### Error conditions
 
-`assignFeatures` throws in these cases:
+The `assignFeatures` Promise rejects in the first four cases. The last two throw from the getter when the feature is first accessed:
 
 | Condition | Error |
 |-----------|-------|
@@ -4781,7 +4781,7 @@ While designed with custom elements in mind, `assignFeatures` works with any con
 customElements.assignFeatures(
     ctr: Function,           // The class constructor
     features: FeatureConfigsMap  // Map of feature keys to FeatureConfig
-): Promise<void> | undefined;
+): Promise<void>;           // Always a Promise: await it before define()
 
 // FeatureConfig — passed to assignFeatures for each feature key:
 interface FeatureConfig {
@@ -4886,7 +4886,7 @@ document.body.appendChild(el);
 el.photoTaker = { someProp: 'hello', count: 42 };
 
 // 3. Later, the component definition loads
-customElements.assignFeatures(ClubMember, {
+await customElements.assignFeatures(ClubMember, {
     photoTaker: { spawn: PhotoTakerImpl }
 });
 customElements.define('club-member', ClubMember);
@@ -4897,21 +4897,21 @@ console.log(el.photoTaker.someProp); // 'hello'
 console.log(el.photoTaker.count);    // 42
 ```
 
-**Important ordering:** Call `assignFeatures` before `customElements.define()`. The getters must be on the prototype before any instances are created or upgraded.
+**Important ordering:** Call and `await` `assignFeatures` before `customElements.define()`. The getters must be on the prototype before any instances are created or upgraded.
 
 ### Async spawn (lazy-loading features)
 
-Feature implementations can be loaded asynchronously by providing an async function or an import-path string as `spawn`. The spawn is resolved before the feature getter is installed, so `assignFeatures` returns a Promise when any configured spawn is async:
+Feature implementations can be loaded asynchronously by providing an async function or an import-path string as `spawn`. The spawn is resolved before the feature getter is installed, and the Promise `assignFeatures` returns settles once that's done:
 
 ```JavaScript
-customElements.assignFeatures(ClubMember, {
+await customElements.assignFeatures(ClubMember, {
     photoTaker: {
         spawn: () => import('./photo-taker.js').then(m => m.PhotoTakerImpl)
     }
 });
 
 // Or use an import path string:
-customElements.assignFeatures(ClubMember, {
+await customElements.assignFeatures(ClubMember, {
     photoTaker: {
         spawn: './photo-taker.js'
     }
@@ -4974,7 +4974,7 @@ class CommandFeatureImpl {
 The `customData` field on `FeatureConfig` is a pass-through for arbitrary configuration:
 
 ```JavaScript
-customElements.assignFeatures(ClubMember, {
+await customElements.assignFeatures(ClubMember, {
     photoTaker: {
         spawn: PhotoTakerImpl,
         customData: {
@@ -5060,10 +5060,10 @@ class ClubMember extends HTMLElement {
 }
 
 // 3. Register features at both levels
-customElements.assignFeatures(ClubMember, {
+await customElements.assignFeatures(ClubMember, {
     behaviors: { spawn: ClubMemberBehaviors }
 });
-customElements.assignFeatures(ClubMemberBehaviors, {
+await customElements.assignFeatures(ClubMemberBehaviors, {
     commandBehavior: { spawn: CommandFeatureImpl },
     ariaBehavior: { spawn: AriaFeatureImpl }
 });
@@ -5092,13 +5092,13 @@ Each subclass declares its own `static supportedFeatures`, which:
 
 ```JavaScript
 // This throws — PropertyBag has no supportedFeatures
-customElements.assignFeatures(PropertyBag, { anything: {} }); // Error!
+await customElements.assignFeatures(PropertyBag, { anything: {} }); // Rejects!
 
 // This works — subclass declares what's allowed
 class MyBehaviors extends PropertyBag {
     static supportedFeatures = { anything: { fallbackSpawn: AnythingImpl } }
 }
-customElements.assignFeatures(MyBehaviors, { anything: { spawn: AnythingImpl } }); // ✓
+await customElements.assignFeatures(MyBehaviors, { anything: { spawn: AnythingImpl } }); // ✓
 ```
 
 ### Lifecycle callback forwarding with `callbackForwarding`
@@ -5117,7 +5117,7 @@ class MyElement extends HTMLElement {
 }
 
 // Consumer can add more (but not remove author's)
-customElements.assignFeatures(MyElement, {
+await customElements.assignFeatures(MyElement, {
     reflector: {
         spawn: Reflector,
         callbackForwarding: ['adoptedCallback'] // merged with author's
@@ -5183,7 +5183,7 @@ class MyElement extends HTMLElement {
     }
 }
 
-customElements.assignFeatures(MyElement, {
+await customElements.assignFeatures(MyElement, {
     reflector: {
         spawn: Reflector,
         callbackForwarding: ['connectedCallback', 'disconnectedCallback']
@@ -5197,7 +5197,7 @@ No manual getter access or `connectedCallback` boilerplate needed — the featur
 **Multiple features with callbacks:**
 
 ```JavaScript
-customElements.assignFeatures(MyElement, {
+await customElements.assignFeatures(MyElement, {
     reflector: {
         spawn: Reflector,
         callbackForwarding: ['connectedCallback']
@@ -5239,7 +5239,7 @@ class RoundaboutFeature {
 **Usage:**
 
 ```JavaScript
-// await is safe — returns undefined if no async onAssigned hooks exist
+// Resolves once every onAssigned (sync or async) has completed
 await customElements.assignFeatures(MyElement, {
     roundabout: {
         spawn: RoundaboutFeature,
@@ -5257,8 +5257,7 @@ customElements.define('my-element', MyElement);
 - If found, calls `SpawnClass.onAssigned(ctr, featureConfig, key)` after installing the getter.
 - If `onAssigned` returns a Promise, it is **awaited sequentially** before processing the next feature. This guarantees that features declared earlier complete their setup before later features run.
 - This sequential ordering enables inter-feature communication: Feature A can post configuration (via `suggestFeatureInfo`) that Feature B reads in its own `onAssigned`.
-- If no features have `onAssigned`, `assignFeatures` runs synchronously and returns `undefined` (backward compatible).
-- Only applies to synchronous spawners (the class must be available at registration time). Async spawners can't define `onAssigned` since the class isn't loaded yet.
+- Async spawns (an async function or an import path) are resolved before any getter is installed, so `onAssigned` is called on the loaded class too.
 
 **Sequential ordering guarantee:**
 
@@ -5273,13 +5272,22 @@ Features are processed in declaration order. If Feature A's `onAssigned` is asyn
 
 For full documentation on inter-feature communication, see [docs/inter-feature-communication.md](docs/inter-feature-communication.md).
 
-**`await` is always safe:**
+#### Always `await` `assignFeatures`
+
+`assignFeatures` is an `async` function: it always returns a Promise, even when every spawn is a plain class and no feature has `onAssigned`. Errors (for example, a key missing from `supportedFeatures`) reject that Promise instead of throwing synchronously.
+
+The feature getters are installed only after the spawns are resolved, which is at least one microtask later. Without `await`, the getters aren't on the prototype yet when the next line runs:
 
 ```JavaScript
-// These are equivalent for sync features (no onAssigned or sync onAssigned):
+// ✗ Wrong: the getter isn't installed yet
 customElements.assignFeatures(MyElement, { feature: { spawn: SyncFeature } });
+customElements.define('my-element', MyElement);
+document.createElement('my-element').feature; // undefined
+
+// ✓ Right
 await customElements.assignFeatures(MyElement, { feature: { spawn: SyncFeature } });
-// Both work — await on undefined is a no-op
+customElements.define('my-element', MyElement);
+document.createElement('my-element').feature; // SyncFeature instance
 ```
 
 ### Declarative element definition with `defineWithFeatures`

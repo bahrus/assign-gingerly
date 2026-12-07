@@ -680,7 +680,7 @@ if (typeof CustomElementRegistry !== 'undefined') {
     });
 
     Object.defineProperty(CustomElementRegistry.prototype, 'assignFeatures', {
-        value: function (ctr: Function, features: FeatureConfigsMap): Promise<void> | undefined {
+        value: function (ctr: Function, features: FeatureConfigsMap): Promise<void> {
             return assignFeatures(ctr, features, this.featuresRegistry);
         },
         writable: true,

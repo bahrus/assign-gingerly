@@ -960,7 +960,7 @@ assignGingerly(element, attrs);
 Custom element features use `withAttrs` in the same way as enhancements, but attributes are always read unprefixed (there is no `enh-` prefix for features). The parsed values are merged with any programmatic `initVals`; programmatic values take precedence.
 
 ```JavaScript
-customElements.assignFeatures(ClubMember, {
+await customElements.assignFeatures(ClubMember, {
     photoTaker: {
         spawn: PhotoTakerImpl,
         withAttrs: {
