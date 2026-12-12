@@ -569,6 +569,71 @@
             }
         });
 
+        // ============================================================
+        // ! / !! markers, $0 and protocols: resolved as any other RHS string
+        // ============================================================
+
+        test('markers: a !?.x guard skips when x is truthy', () => {
+            const target = assignFrom({}, { 'n ?=': ['!?.href', 'a'] }, { from: { href: 'x' } });
+            expect('n' in target).toBe(false);
+        });
+
+        test('markers: a !?.x guard assigns when x is falsy', () => {
+            const target = assignFrom({}, { 'n ?=': ['!?.href', 'a'] }, { from: { href: '' } });
+            expect(target.n).toBe('a');
+        });
+
+        test('markers: !?.x in a result position is negated, not a literal', () => {
+            const target = assignFrom({}, { 'n ?=': ['?.flag', '!?.flag', 'x'] }, { from: { flag: true } });
+            expect(target.n).toBe(false);
+        });
+
+        test('markers: a nested ternary can start with !?.x', () => {
+            const target = assignFrom({}, { 'n ?=': ['?.flag', ['!?.flag', 't', 'e'], 'x'] }, { from: { flag: true } });
+            expect(target.n).toBe('e');
+        });
+
+        test('markers: $0?.x as the condition reads the target', () => {
+            const target = assignFrom({ flag: false }, { 'n ?=': ['$0?.flag', 'then', 'else'] }, { from: {} });
+            expect(target.n).toBe('else');
+        });
+
+        test('markers: $0?.x as a result reads the target', () => {
+            const target = assignFrom({ flag: 'T' }, { 'n ?=': ['?.x', '$0?.flag', 'else'] }, { from: { x: 1 } });
+            expect(target.n).toBe('T');
+        });
+
+        test('markers: !important stays a literal, in a result and as a literal array', () => {
+            const target = assignFrom({}, {
+                'a ?=': ['?.x', '!important', 'no'],
+                'b ?=': ['?.x', ['!important', 'x'], 'no'],
+            }, { from: { x: 1 } });
+            expect(target.a).toBe('!important');
+            expect(target.b).toEqual(['!important', 'x']);
+        });
+
+        test('markers: !!?.x as one side of a comparison guard', () => {
+            const yes = assignFrom({}, { 'n ?=': [['!!?.x', true], 'y'] }, { from: { x: 'abc' } });
+            const no = assignFrom({}, { 'n ?=': [['!!?.x', true], 'y'] }, { from: {} });
+            expect(yes.n).toBe('y');
+            expect('n' in no).toBe(false);
+        });
+
+        test('markers: a !?.x chain candidate', () => {
+            const target = assignFrom({}, { 'n ?=': ['?.a', '||', '!?.b'] }, { from: { a: 0, b: 0 } });
+            expect(target.n).toBe(true);
+        });
+
+        test('protocols: in the condition and in a result', () => {
+            const protocols = { p: key => key === 'zero' ? 0 : `[${key}]` };
+            const target = assignFrom({}, {
+                'cond ?=': ['p://zero', 'yes', 'no'],
+                'result ?=': ['?.x', 'p://k', 'no'],
+            }, { from: { x: 1 }, protocols });
+            expect(target.cond).toBe('no');
+            expect(target.result).toBe('[k]');
+        });
+
         // Display results
         const total = passed + failed;
         const statusEl = document.getElementById('status');

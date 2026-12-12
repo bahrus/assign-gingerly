@@ -11,7 +11,7 @@
  * assignFrom returns), and anything that must wait continues asynchronously, not awaited.
  * Sync-op commands (` =&`) are always fully synchronous — see SYNC_OPS.
  */
-import { getValues, getValue, isFromStackReference } from './resolve/getValues.js';
+import { getValues, getValue, isReferenceString, resolveRHSString } from './resolve/getValues.js';
 import assignGingerly, { assertTogglesItself, isToggleCommand, tryAssignTo } from './assignGingerly.js';
 import { resolveIdVariable, parseIdRef } from './resolve/resolveIdRef.js';
 import { processInferredAssignments } from './inferredAssignments.js';
@@ -105,53 +105,27 @@ function assertNoThenable(value, opName, key) {
     }
 }
 /**
- * Resolve a single value — if it's a `?.` path string (or a `$root` / `$parent`
- * reference), resolve against source. If it's a protocol string, resolve via
- * protocol. Otherwise pass through as literal. Restricted methods are refused
- * (options.permissionProcessor), as for any other path.
+ * Resolve a single element of a ` ?=` array (condition, result, or one side of
+ * a comparison) exactly as any other `assignFrom` RHS string is resolved: `?.`
+ * paths, root references (`$0`, `$root`, `$parent`), protocols, and `!` / `!!`
+ * markers in front of any of those. Anything else passes through as a literal.
+ * Restricted methods are refused (options.permissionProcessor), as for any other path.
  */
 function resolveTernaryValue(value, source, options) {
-    const { withMethods, aka, substitutions, protocols, root, permissionProcessor } = options;
-    if (typeof value === 'string' && (value.startsWith('?.') || isFromStackReference(value))) {
-        return getValue(value, source, {
-            withMethods,
-            aka,
-            substitutions,
-            protocols,
-            root,
-            fromStack: options.fromStack,
-            pipes: options.pipes,
-            permissionProcessor,
-        });
-    }
-    if (typeof value === 'string' && value.includes('://') && protocols) {
-        // Check if it matches a known protocol
-        const protoEnd = value.indexOf('://');
-        const protocol = value.substring(0, protoEnd);
-        if (protocols[protocol]) {
-            return getValue(value, source, {
-                withMethods,
-                aka,
-                substitutions,
-                protocols,
-                root,
-                permissionProcessor,
-            });
-        }
-    }
-    return value;
+    return typeof value === 'string' ? resolveRHSString(value, source, options) : value;
 }
 /**
  * Check if a value in a result position is a nested ternary expression.
- * Trigger: an array of length ≥ 2 whose first element is a `?.`-prefixed
- * (or `$root` / `$parent`) string (truthiness mode) or an array (comparison
- * mode). Other arrays are treated as literal values.
+ * Trigger: an array of length ≥ 2 whose first element is a reference string
+ * (a `?.` path, `$0` / `$root` / `$parent`, a protocol, or a `!` / `!!` marker
+ * in front of one: truthiness mode) or an array (comparison mode). Other arrays,
+ * such as `['!important', 'x']`, are treated as literal values.
  */
-function isNestedTernary(value) {
+function isNestedTernary(value, options) {
     if (!Array.isArray(value) || value.length < 2)
         return false;
     const first = value[0];
-    return Array.isArray(first) || (typeof first === 'string' && (first.startsWith('?.') || isFromStackReference(first)));
+    return Array.isArray(first) || (typeof first === 'string' && isReferenceString(first, options.protocols));
 }
 /**
  * Resolve a value in a result position (then/else/neither, comparison results,
@@ -160,7 +134,7 @@ function isNestedTernary(value) {
  * else goes through resolveTernaryValue.
  */
 function resolveResult(value, source, options) {
-    if (isNestedTernary(value)) {
+    if (isNestedTernary(value, options)) {
         return evaluateTernary(value, source, options);
     }
     if (isJoinValue(value)) {

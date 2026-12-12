@@ -10,7 +10,7 @@ assignFrom(target, {
 }, { from: source });
 ```
 
-The RHS is always an array. The first element is the condition; subsequent elements are the possible result values. Each element can be a `?.`-prefixed path (resolved against `from`), a protocol string, or a plain literal.
+The RHS is always an array. The first element is the condition; subsequent elements are the possible result values. Each element can be anything an `assignFrom` RHS string can be: a `?.`-prefixed path (resolved against `from`), a root reference (`$0` for the target, `$root`, `$parent`), a protocol string, any of those with a `!` / `!!` marker in front, or a plain literal. For example, a guard on "no items": `'?.hidden ?=': ['!?.items?.length', true]`. A string that starts with `!` but isn't followed by a reference, such as `'!important'`, stays a literal.
 
 ## Forms
 
@@ -188,7 +188,7 @@ assignFrom(element, {
 // element.textContent = 'Welcome back!'
 ```
 
-A nested array is treated as a ternary when it has **at least 2 elements** and its first element is either a `?.`-prefixed string (truthiness mode) or an array (comparison mode). Any other array is assigned as a literal value.
+A nested array is treated as a ternary when it has **at least 2 elements** and its first element is either a reference string (a `?.` path, `$0` / `$root` / `$parent`, a protocol, or one of those with a `!` / `!!` marker: truthiness mode) or an array (comparison mode). Any other array, such as `['!important', 'x']`, is assigned as a literal value.
 
 ```JS
 // Comparison-mode nesting: cond1 ? then1 : (a === b ? 'match' : 'no match')
@@ -200,8 +200,8 @@ Semantics and edge cases:
 - Nesting recurses to any depth: `[c1, t1, [c2, t2, [c3, t3, e]]]`.
 - A skip from a nested guard **propagates outward**: in `[c1, [guard, v], else]`, if `c1` is truthy but `guard` is falsy, the whole assignment is skipped — the outer `else` is *not* assigned.
 - Chain candidates may be nested ternaries (`['?.a', '||', ['?.b', '?.c', '?.d']]`). A nested guard that skips counts as a failed candidate and the chain continues.
-- Literal/protocol conditions don't trigger nesting — only `?.`-prefixed strings and arrays (comparison mode) do.
-- Consequence of the trigger: a literal array whose first element is a `?.`-prefixed string (or an array) cannot be assigned in a result position — it will be interpreted as a nested ternary.
+- Literal conditions don't trigger nesting: only reference strings (including protocols and `!`-marked references) and arrays (comparison mode) do.
+- Consequence of the trigger: a literal array whose first element is a reference string (or an array) cannot be assigned in a result position — it will be interpreted as a nested ternary.
 
 ### Text from parts — `{ join: [...] }`
 
@@ -259,6 +259,6 @@ assignFrom(element, {
 ## Notes
 
 - `?=` is available in `assignFrom` and `assignFromAsync` (not `assignGingerly` — it requires source resolution).
-- Path resolution uses `getValues` internally — protocols, `withMethods`, and `aka` all work in condition and result values.
+- Each element is resolved the same way `getValues` resolves an RHS string: protocols, `$0` / `$root` / `$parent`, `!` / `!!` markers, `withMethods`, and `aka` all work in condition, result and comparison values.
 - Guard forms (2-element) skip assignment entirely when the condition is not met — the target property is untouched.
 - The condition array form (`[[...], ...]`) is distinguished from truthiness form by checking if the first element of the outer array is itself an array.

@@ -465,6 +465,27 @@ function resolveStringValue(
 }
 
 /**
+ * Resolve one RHS string the way `getValues` resolves a string value: a `?.`
+ * path, a root reference (`$0`, `$root`, `$parent`), a protocol, or a `!` / `!!`
+ * marker in front of any of those. Anything else is returned unchanged.
+ *
+ * For callers that resolve elements one at a time (e.g. the ` ?=` ternary),
+ * so that every RHS position accepts the same references.
+ */
+export function resolveRHSString(
+    value: string,
+    source: any,
+    options?: GetValuesOptions
+): any {
+    const protocols = options?.protocols;
+    // Literals (the common case for result strings) skip alias / substitution setup
+    if (!isReferenceString(value, protocols)) return value;
+    const { aliasMap, withMethods } = normalizeAliasOptions(options);
+    const substitutionMap = resolveSubstitutions(options?.substitutions, source, options);
+    return resolveStringValue(value, source, aliasMap, withMethods, protocols, options, substitutionMap);
+}
+
+/**
  * Resolve a protocol-prefixed value synchronously.
  */
 function getProtocolValue(
