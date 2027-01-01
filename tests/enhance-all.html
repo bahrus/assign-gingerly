@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>enhanceAll Tests</title>
+    <style>
+        body { font-family: system-ui, sans-serif; padding: 20px; max-width: 1200px; margin: 0 auto; }
+        .status { font-size: 24px; margin: 20px 0; }
+        .pass { color: green; }
+        .fail { color: red; }
+        .test-item { padding: 8px; margin: 4px 0; border-left: 3px solid #ddd; }
+        .test-item.pass { border-left-color: green; background: #f0fff0; }
+        .test-item.fail { border-left-color: red; background: #fff0f0; }
+        .error { color: red; font-family: monospace; font-size: 0.9em; margin-top: 4px; }
+    </style>
+</head>
+<body>
+    <h1>enhanceAll Tests</h1>
+    <div class="status" id="status">Running tests...</div>
+    <div id="results"></div>
+
+    <div id="fixtures">
+        <div id="plain" role="tablist"></div>
+        <div id="with-option" role="tablist" be-fixture-follows-focus></div>
+        <div id="not-matching" role="listbox"></div>
+    </div>
+
+    <div id="test-complete" data-passed="0" data-failed="0" data-total="0"></div>
+
+    <script type="module">
+        import '../object-extension.js';
+        import { enhanceAll } from '../enhanceAll.js';
+
+        const results = [];
+        let passed = 0, failed = 0;
+
+        function test(name, fn) {
+            try {
+                fn();
+                passed++;
+                results.push({ name, status: 'pass' });
+            } catch (error) {
+                failed++;
+                results.push({ name, status: 'fail', error: error.message });
+            }
+        }
+
+        function expect(actual) {
+            return {
+                toBe(expected) {
+                    if (actual !== expected) {
+                        throw new Error(`Expected ${JSON.stringify(expected)} but got ${JSON.stringify(actual)}`);
+                    }
+                },
+            };
+        }
+
+        const byId = id => document.getElementById(id);
+        const instanceOf = el => el.enh?.beFixture;
+
+        // enh.get needs element.customElementRegistry (scoped registries).
+        // Where the browser doesn't have it, enhanceAll can't spawn anything.
+        if (!('customElementRegistry' in Element.prototype)) {
+            test('skipped: this browser has no element.customElementRegistry', () => {});
+        } else {
+            await enhanceAll(byId('fixtures'), [
+                { emc: '/tests/enhance-all-fixtures/emc.json' },
+            ]);
+
+            test('spawns on elements matching the EMC\'s selector, and only those', () => {
+                expect(instanceOf(byId('plain'))?.constructor.name).toBe('BeFixture');
+                expect(instanceOf(byId('not-matching'))).toBe(undefined);
+            });
+
+            test('gap 1: the EMC\'s customData reaches ctx.config.customData', () => {
+                const { customData } = instanceOf(byId('plain')).ctx.config;
+                expect(JSON.stringify(customData)).toBe(JSON.stringify({ actions: { hydrate: { ifAllOf: ['enhancedElement'] } } }));
+            });
+
+            test('gap 1: the registry item keeps the rest of enhConfig, with spawn resolved', () => {
+                const { config } = instanceOf(byId('plain')).ctx;
+                expect(config.enhKey).toBe('beFixture');
+                expect(config.matching).toBe('[role=tablist]');
+                expect(typeof config.spawn).toBe('function');
+            });
+
+            test('gap 2: withAttrs options in the markup reach initVals', () => {
+                expect(instanceOf(byId('with-option')).initVals?.followsFocus).toBe(true);
+            });
+
+            test('gap 2: no option in the markup parses as false', () => {
+                expect(instanceOf(byId('plain')).initVals?.followsFocus).toBe(false);
+            });
+        }
+
+        const total = passed + failed;
+        document.getElementById('status').innerHTML =
+            `<span class="${failed === 0 ? 'pass' : 'fail'}">${passed}/${total} tests passed</span>`;
+        const resultsEl = document.getElementById('results');
+        for (const result of results) {
+            const div = document.createElement('div');
+            div.className = `test-item ${result.status}`;
+            div.innerHTML = `<strong>${result.status === 'pass' ? '✓' : '✗'}</strong> ${result.name}${result.error ? `<div class="error">${result.error}</div>` : ''}`;
+            resultsEl.appendChild(div);
+        }
+        const completeEl = document.getElementById('test-complete');
+        completeEl.setAttribute('data-passed', passed.toString());
+        completeEl.setAttribute('data-failed', failed.toString());
+        completeEl.setAttribute('data-total', total.toString());
+    </script>
+</body>
+</html>

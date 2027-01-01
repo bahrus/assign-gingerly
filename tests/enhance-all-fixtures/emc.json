@@ -1,0 +1,15 @@
+{
+    "enhConfig": {
+        "enhKey": "beFixture",
+        "spawn": "/tests/enhance-all-fixtures/spawn.js",
+        "matching": "[role=tablist]",
+        "withAttrs": {
+            "base": "be-fixture",
+            "followsFocus": "${base}-follows-focus",
+            "_followsFocus": { "instanceOf": "Boolean" }
+        }
+    },
+    "customData": {
+        "actions": { "hydrate": { "ifAllOf": ["enhancedElement"] } }
+    }
+}

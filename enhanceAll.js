@@ -22,7 +22,7 @@ import { findClassPrototypeInPath } from './utils/findClassPrototypeInPath.js';
  *
  * For each entry:
  * 1. Dynamically imports the EMC JSON
- * 2. Extracts enhConfig (spawn path, enhKey, withAttrs)
+ * 2. Extracts enhConfig (spawn path, enhKey, withAttrs, ...) and customData
  * 3. Finds matching elements via querySelectorAll
  * 4. Registers the enhancement if not already registered
  * 5. Spawns the enhancement on each matched element via enh.get()
@@ -55,7 +55,7 @@ export async function enhanceAll(target, configs, permissionProcessor) {
         if (elements.length === 0)
             continue;
         // 4. Resolve and register the enhancement
-        const registryItem = await resolveAndRegister(enhConfig, target);
+        const registryItem = await resolveAndRegister(enhConfig, emc.customData, target);
         if (!registryItem)
             continue;
         // 5. Spawn enhancement on each matched element
@@ -72,8 +72,12 @@ export async function enhanceAll(target, configs, permissionProcessor) {
 /**
  * Resolve the enhancement's registry item from EMC enhConfig.
  * If not already registered, dynamically imports the spawn module and registers it.
+ *
+ * The registry item is the whole enhConfig, with `spawn` replaced by the resolved
+ * class and the EMC's `customData` added, so it matches what an enhancement's own
+ * def.js and be-hive register: the spawned instance sees `ctx.config.customData`.
  */
-async function resolveAndRegister(enhConfig, target) {
+async function resolveAndRegister(enhConfig, customData, target) {
     const { enhKey, spawn: spawnPath } = enhConfig;
     // Get the enhancement registry for this element's scope
     const registry = target.customElementRegistry?.enhancementRegistry
@@ -96,15 +100,11 @@ async function resolveAndRegister(enhConfig, target) {
     catch {
         return null;
     }
-    // Build and register the registry item
-    const registryItem = {
-        spawn: SpawnClass,
-        enhKey,
-    };
-    // Include withAttrs if present in enhConfig
-    if (enhConfig.withAttrs) {
-        registryItem.withAttrs = enhConfig.withAttrs;
-    }
+    // Build and register the registry item: the whole enhConfig (withAttrs,
+    // allowUnprefixed, ...), the resolved class, and the EMC's customData
+    const registryItem = { ...enhConfig, spawn: SpawnClass };
+    if (customData !== undefined)
+        registryItem.customData = customData;
     registry.push(registryItem);
     return registryItem;
 }

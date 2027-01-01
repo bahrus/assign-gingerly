@@ -3856,10 +3856,11 @@ assignGingerly(shadowRoot, {
 |-------|------|-------------|
 | `emc` | `string` | Path to EMC JSON file (dynamically imported) |
 | `matching` | `string?` | CSS selector override (defaults to EMC's own selector) |
-| `parse` | `boolean?` | Parse attributes via withAttrs (default: `false`, Phase II) |
+| `parse` | `boolean?` | Not used. Attributes are always parsed when the EMC's `enhConfig` has `withAttrs` (options in the markup, such as `be-selective-follows-focus`, reach the instance's `initVals`) |
 
 **Notes:**
 
+- The registry item is the EMC's whole `enhConfig` (with `spawn` resolved to the class) plus the EMC's `customData`, so the instance can read `ctx.config.customData`. If the `enhKey` is already registered (by be-hive, or an enhancement's own `def.js`), that registration is used as is.
 - No scope perimeter is applied — the selector does all filtering. For reactive observation of new elements, use [mount-observer](https://github.com/bahrus/mount-observer) instead.
 - Requires JSON module import support (`import ... with { type: 'json' }`).
 - Enhancement modules are loaded lazily — zero cost until `enhance` is used.
