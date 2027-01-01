@@ -1,0 +1,11 @@
+{
+    "enhConfig": {
+        "enhKey": "beStaticFixture",
+        "spawn": "/tests/enhance-on-fixtures/spawn-static.js",
+        "matching": "[role=listbox]",
+        "spawnOn": {
+            "events": [{ "type": "click", "locate": "static" }],
+            "handOff": "takeSpawnEvent"
+        }
+    }
+}

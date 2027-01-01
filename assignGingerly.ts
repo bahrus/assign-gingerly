@@ -6,6 +6,7 @@ import type { PermissionProcessor } from './types/assign-gingerly/types.js';
 import { normalizeAliasOptions } from './resolve/getValues.js';
 import { registryOption, resolveRegistry } from './utils/resolveRegistry.js';
 import { isJoinValue, join } from './syncOps/join.js';
+import { isEventRoot } from './utils/isEventRoot.js';
 
 const DEFAULT_ENHANCEMENT_KEY = Symbol('assign-gingerly.default-enhancement-setup');
 
@@ -1685,6 +1686,14 @@ export function assignGingerly(
     import('./enhanceAll.js').then(({ enhanceAll }) => {
       enhanceAll(target, options!.enhance!, permissionProcessor);
     });
+  }
+
+  // Fire-and-forget enhance-on-first-interaction listeners on the target
+  if (options?.enhanceOn && options.enhanceOn.length > 0 && isEventRoot(target)) {
+    const { enhanceOn: configs, signal } = options;
+    import('./enhanceOn.js').then(({ enhanceOn }) =>
+      enhanceOn(target, configs, { signal, permissionProcessor })
+    ).catch(error => console.error(error));
   }
 
   return target;

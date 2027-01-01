@@ -335,3 +335,74 @@ I'll use your `event` key in place of the `on` I used in section 3. An item in t
 1. **No events anywhere.** When neither the page nor the EMC names any events: log an error and skip that entry (my preference), or default to `"click"`?
 2. **`handOff` with no such method.** If the instance has no `takeSpawnEvent` (or whatever `handOff` names), should the queued events be dropped quietly? My preference is to drop them, with a one-time `console.warn` per EMC. An enhancement that only needs spawning, and not the event itself, can then leave `handOff` out entirely, and no warning is logged.
 3. **The `enhanceOn` option in assignFrom needs a `signal`**, as `@eachTime` does. If it's missing: throw (like `@eachTime`), or listen for the life of the page?
+
+## Bruce's Response I
+
+I agree with your recommendations for 1 and 2
+
+For 3, I'm leaning towards listen for the life of the page.
+
+## Claude's Implementation Notes II: `enhanceOn`
+
+**Status:** implemented in the `.ts` sources, with your answers: no events → log an error and skip; no hand-off method → drop, warning once per EMC; no `signal` → listen for the life of the page. Your watch build has already compiled the `.js`. Nothing is committed.
+
+### Files
+
+- **[enhanceOn.ts](../../../enhanceOn.ts)** (new): `enhanceOn(root, configs, { signal, permissionProcessor })`. It resolves once the EMCs are loaded and the listeners attached. It rejects on a disallowed EMC path or an EMC with no `enhConfig`, as `enhanceAll` does. Added to `exports` in package.json.
+- **[enhanceAll.ts](../../../enhanceAll.ts):** the EMC loading (with the path check) is now an exported `loadEMC`, and `resolveAndRegister` is exported, so both functions share them. `enhanceAll` behaves the same, with the same error messages.
+- **The `enhanceOn` option** in assignGingerly, assignFrom and assignFromAsync, next to `enhance`. The root is the target, when it's an element, a document or a shadow root (`utils/isEventRoot.ts`). The `signal` comes from the options.
+  - **assignFrom** tracks the setup, so `whenSettled(target)` waits until the listeners are attached.
+  - **assignFromAsync** awaits it.
+  - **assignGingerly** fires and forgets.
+- **Types** in `types/assign-gingerly/types.d.ts`: `EnhanceOnConfig`, `EnhanceOnOptions`, `SpawnOnConfig` (the EMC's `spawnOn`), `SpawnOnEvent` and `SpawnEventRecord` (what `takeSpawnEvent` receives). `enhanceOn` is also on both options interfaces. **Note:** `types` is a git submodule, so this change has to be committed there as well.
+
+### How it behaves
+
+- **Config:**
+  - **Events:** the page's `event` wins, else `enhConfig.spawnOn.events`. It can be a string, a `{ type, locate }` object, or an array of either; the last entry per type wins.
+  - **`matching`, `handOff`, `preload`:** the page's value wins over the EMC's in the same way. `matching` falls back to `'*'`, as in `enhanceAll`.
+- **Listeners:** one capture listener per event type per call, shared by that call's configs. Two separate calls on the same root each have their own listeners; I didn't share them across calls.
+- **Finding the match:** from `event.target` as seen at the root, and never outside the root (an element root has ancestors, so `closest` is checked against `root.contains`).
+- **`byIdrefs`:** tries `closest` first, then `aria-labelledby`, then `[aria-controls~=id]`, checking each candidate with `matches`, then `closest`.
+- **`static`:** calls `SpawnClass.locate(target, matching, root)` after loading the module.
+- **Per element:**
+  1. The first event queues a record `{ event, origin: composedPath()[0], matched }` and starts the spawn.
+  2. Later events join the queue.
+  3. After the spawn, `enhanceOn` waits for `enh.whenResolved` **only if** the registry item has `lifecycleKeys.resolved`. Otherwise it hands over right after spawning.
+  4. It then calls `instance[handOff](record)` for each record in order and marks the element done. Later events are left to the instance's own listeners.
+- **Skipped cases:**
+  - An element already enhanced under the same `enhKey` (be-hive, say) is marked done without a hand-off.
+  - `canSpawn` returning false marks the element done.
+  - A failed import, spawn or hand-off is logged once per EMC.
+- **`preload: 'idle'`:** loads and registers the module in `requestIdleCallback`, unless `signal` has already aborted.
+
+### Tests
+
+[tests/enhance-on.html](../../../tests/enhance-on.html), `enhance-on.spec.ts` and `tests/enhance-on-fixtures/`: 20 tests, covering all 12 from "Tests to write" plus:
+
+- `withAttrs` and `customData` reaching the instance;
+- matching by attribute as well as by role;
+- the page's `event` overriding the EMC's;
+- the hand-off warning;
+- `locate: "static"`;
+- the no-events error;
+- the assignGingerly and assignFrom options.
+
+**Verification:** I haven't run the Playwright suite. I loaded the pages in Playwright's Chromium (160), against your watch-built `.js`:
+
+- `enhance-on`: 20/20 pass.
+- `enhance-all`: 5/5 pass.
+- `ternary-command`: 107/107 pass.
+- Against a scratch build, `basic`, `assign-features` and `assign-features-advanced` pass too.
+- **Tests can fail:** I broke two things in a scratch copy (no `signal` on the listeners, and only the first queued event handed over), and the abort test and the two-clicks test each failed.
+- **Already failing:** `itemscope-managers` throws "Element must have itemscope attribute…" on load. It does the same without these changes.
+
+### README
+
+A new section, "Enhancing on first interaction with `enhanceOn`", after the `enhance` section: the standalone call, the option, the config table with the EMC defaults, `locate`, the hand-off, and the notes.
+
+### For be-selective
+
+1. Add `matching` and `spawnOn` to emc.mjs. Also add **`lifecycleKeys: { "resolved": "resolved" }`**: without it, `takeSpawnEvent` is called right after the constructor, before the async `init` and `hydrate`. be-selective already propagates `resolved`, so `whenResolved` should work once the key is declared. I haven't checked that roundabout dispatches a `resolved` event on the instance.
+2. Add `takeSpawnEvent({ event, origin, matched })`.
+3. Render the shown panel's initial `tabindex=0` in the page.

@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>enhanceOn Tests</title>
+    <style>
+        body { font-family: system-ui, sans-serif; padding: 20px; max-width: 1200px; margin: 0 auto; }
+        .status { font-size: 24px; margin: 20px 0; }
+        .pass { color: green; }
+        .fail { color: red; }
+        .test-item { padding: 8px; margin: 4px 0; border-left: 3px solid #ddd; }
+        .test-item.pass { border-left-color: green; background: #f0fff0; }
+        .test-item.fail { border-left-color: red; background: #fff0f0; }
+        .error { color: red; font-family: monospace; font-size: 0.9em; margin-top: 4px; }
+    </style>
+</head>
+<body>
+    <h1>enhanceOn Tests</h1>
+    <div class="status" id="status">Running tests...</div>
+    <div id="results"></div>
+
+    <!-- Root for most tests -->
+    <div id="main">
+        <div id="tabs1" role="tablist" be-on-fixture-follows-focus><span id="tab1-child">Tab</span></div>
+        <div id="tabs2" role="tablist"></div>
+        <div id="tabs3" role="tablist"></div>
+        <div id="opted-out" role="tablist" be-on-fixture="off"></div>
+        <div id="by-attr" be-on-fixture></div>
+        <p id="outside">not in any group</p>
+
+        <!-- byIdrefs: a panel labelled by a tab -->
+        <div id="tabs4" role="tablist"><button id="tab4" role="tab">Four</button></div>
+        <div id="panel4" role="tabpanel" aria-labelledby="tab4" hidden="until-found">Panel four</div>
+
+        <!-- byIdrefs: a panel named by a tab's aria-controls -->
+        <div id="tabs5" role="tablist"><button role="tab" aria-controls="panel5">Five</button></div>
+        <div id="panel5" role="tabpanel" hidden="until-found">Panel five</div>
+    </div>
+
+    <!-- Root where the page overrides the EMC's events -->
+    <div id="override-root">
+        <div id="tabs-override" role="tablist"></div>
+    </div>
+
+    <!-- Root where the page names a hand-off method the instance doesn't have -->
+    <div id="no-handoff-root">
+        <div id="tabs-no-handoff" role="tablist"></div>
+    </div>
+
+    <!-- static locate -->
+    <div id="static-root">
+        <div id="list1" role="listbox"></div>
+        <button id="list1-trigger" data-group="list1">Open</button>
+    </div>
+
+    <!-- preload -->
+    <div id="preload-root">
+        <div id="preload-me" data-preload></div>
+    </div>
+
+    <!-- no events -->
+    <div id="no-events-root">
+        <div id="no-events" data-no-events></div>
+    </div>
+
+    <!-- through assignGingerly / assignFrom -->
+    <div id="option-root">
+        <div id="tabs-option" role="tablist"></div>
+    </div>
+    <div id="option-root-2">
+        <div id="tabs-option-2" role="tablist"></div>
+    </div>
+
+    <div id="shadow-host"></div>
+
+    <div id="test-complete" data-passed="0" data-failed="0" data-total="0"></div>
+
+    <script type="module">
+        import '../object-extension.js';
+        import { enhanceOn } from '../enhanceOn.js';
+        import assignGingerly from '../assignGingerly.js';
+        import { assignFrom, whenSettled } from '../assignFrom.js';
+
+        const results = [];
+        let passed = 0, failed = 0;
+
+        async function test(name, fn) {
+            try {
+                await fn();
+                passed++;
+                results.push({ name, status: 'pass' });
+            } catch (error) {
+                failed++;
+                results.push({ name, status: 'fail', error: error.message });
+            }
+        }
+
+        function expect(actual) {
+            return {
+                toBe(expected) {
+                    if (actual !== expected) {
+                        throw new Error(`Expected ${JSON.stringify(expected)} but got ${JSON.stringify(actual)}`);
+                    }
+                },
+            };
+        }
+
+        const byId = id => document.getElementById(id);
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        async function until(cond, ms = 2000) {
+            const start = performance.now();
+            while (!cond()) {
+                if (performance.now() - start > ms) throw new Error('timed out waiting');
+                await wait(10);
+            }
+        }
+        const fixture = el => el.enh?.beOnFixture;
+        const resolvedFixture = async el => {
+            await until(() => fixture(el)?.resolved);
+            return fixture(el);
+        };
+        /** Calls that console.error / console.warn make while fn runs */
+        async function capture(method, fn) {
+            const said = [];
+            const original = console[method];
+            console[method] = (...args) => said.push(args.map(String).join(' '));
+            try { await fn(); } finally { console[method] = original; }
+            return said;
+        }
+        const EMC = '/tests/enhance-on-fixtures/emc.json';
+
+        // enh.get needs element.customElementRegistry (scoped registries).
+        if (!('customElementRegistry' in Element.prototype)) {
+            await test('skipped: this browser has no element.customElementRegistry', () => {});
+        } else {
+            const main = new AbortController();
+            await enhanceOn(byId('main'), [{ emc: EMC }], { signal: main.signal });
+
+            await test('nothing is spawned before an event', () => {
+                expect(fixture(byId('tabs1'))).toBe(undefined);
+            });
+
+            await test('a click inside a match spawns it once, and hands over that click', async () => {
+                byId('tab1-child').click();
+                const instance = await resolvedFixture(byId('tabs1'));
+                expect(instance.handed.length).toBe(1);
+                const [record] = instance.handed;
+                expect(record.event.type).toBe('click');
+                expect(record.origin).toBe(byId('tab1-child'));
+                expect(record.matched).toBe(byId('tabs1'));
+            });
+
+            await test('withAttrs and customData reach the instance', () => {
+                const instance = fixture(byId('tabs1'));
+                expect(instance.initVals?.followsFocus).toBe(true);
+                expect(instance.ctx.config.customData?.marker).toBe('from-emc');
+            });
+
+            await test('a click after the instance resolved is not handed over', async () => {
+                const instance = fixture(byId('tabs1'));
+                byId('tabs1').click();
+                await wait(20);
+                expect(instance.handed.length).toBe(1);
+                expect(instance.ownClicks).toBe(1);
+            });
+
+            await test('two clicks before the instance resolves: both handed over, in order', async () => {
+                const el = byId('tabs2');
+                el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+                el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+                const instance = await resolvedFixture(el);
+                await wait(0);
+                expect(instance.handed.map(r => r.event.detail).join()).toBe('1,2');
+            });
+
+            await test('an element added later is enhanced on its first click', async () => {
+                const el = document.createElement('div');
+                el.setAttribute('role', 'tablist');
+                byId('main').append(el);
+                el.click();
+                const instance = await resolvedFixture(el);
+                expect(instance.handed.length).toBe(1);
+            });
+
+            await test('matching by attribute as well as by role', async () => {
+                byId('by-attr').click();
+                const instance = await resolvedFixture(byId('by-attr'));
+                expect(instance.handed.length).toBe(1);
+            });
+
+            await test('a click outside every match does nothing', async () => {
+                byId('outside').click();
+                await wait(80);
+                expect(fixture(byId('outside'))).toBe(undefined);
+            });
+
+            await test('opt-out: be-on-fixture=off is left alone', async () => {
+                byId('opted-out').click();
+                await wait(80);
+                expect(fixture(byId('opted-out'))).toBe(undefined);
+            });
+
+            await test('byIdrefs: beforematch on a panel labelled by a tab finds the group', async () => {
+                byId('panel4').dispatchEvent(new Event('beforematch', { bubbles: true }));
+                const instance = await resolvedFixture(byId('tabs4'));
+                const [record] = instance.handed;
+                expect(record.event.type).toBe('beforematch');
+                expect(record.origin).toBe(byId('panel4'));
+                expect(record.matched).toBe(byId('tabs4'));
+            });
+
+            await test('byIdrefs: beforematch on a panel named by a tab\'s aria-controls finds the group', async () => {
+                byId('panel5').dispatchEvent(new Event('beforematch', { bubbles: true }));
+                const instance = await resolvedFixture(byId('tabs5'));
+                expect(instance.handed[0].matched).toBe(byId('tabs5'));
+            });
+
+            await test('signal.abort() removes the listeners', async () => {
+                main.abort();
+                byId('tabs3').click();
+                await wait(80);
+                expect(fixture(byId('tabs3'))).toBe(undefined);
+            });
+
+            await test('the page\'s event overrides the EMC\'s', async () => {
+                const controller = new AbortController();
+                await enhanceOn(byId('override-root'), [{ emc: EMC, event: 'focusin' }], { signal: controller.signal });
+                const el = byId('tabs-override');
+                el.click();
+                await wait(80);
+                expect(fixture(el)).toBe(undefined);
+                el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+                const instance = await resolvedFixture(el);
+                expect(instance.handed[0].event.type).toBe('focusin');
+                controller.abort();
+            });
+
+            await test('a hand-off method the instance lacks: warned once, events dropped', async () => {
+                const controller = new AbortController();
+                const warnings = await capture('warn', async () => {
+                    await enhanceOn(byId('no-handoff-root'), [{ emc: EMC, handOff: 'nope' }], { signal: controller.signal });
+                    const el = byId('tabs-no-handoff');
+                    el.click();
+                    el.click();
+                    const instance = await resolvedFixture(el);
+                    await wait(0);
+                    expect(instance.handed.length).toBe(0);
+                });
+                expect(warnings.filter(w => w.includes('"nope"')).length).toBe(1);
+                controller.abort();
+            });
+
+            await test('locate "static": the spawn class finds the match', async () => {
+                const controller = new AbortController();
+                await enhanceOn(byId('static-root'), [{ emc: '/tests/enhance-on-fixtures/emc-static.json' }], { signal: controller.signal });
+                byId('list1-trigger').click();
+                await until(() => byId('list1').enh?.beStaticFixture?.handed.length === 1);
+                const [record] = byId('list1').enh.beStaticFixture.handed;
+                expect(record.matched).toBe(byId('list1'));
+                expect(record.origin).toBe(byId('list1-trigger'));
+                controller.abort();
+            });
+
+            await test('preload "idle": the module is imported before any event, and nothing is spawned', async () => {
+                const controller = new AbortController();
+                expect(globalThis.preloadFixtureImported).toBe(undefined);
+                await enhanceOn(byId('preload-root'), [{ emc: '/tests/enhance-on-fixtures/emc-preload.json' }], { signal: controller.signal });
+                await until(() => globalThis.preloadFixtureImported === true);
+                expect(byId('preload-me').enh?.bePreloadFixture).toBe(undefined);
+                byId('preload-me').click();
+                await until(() => byId('preload-me').enh?.bePreloadFixture !== undefined);
+                controller.abort();
+            });
+
+            await test('no events in the page config or the EMC: an error, and the entry is skipped', async () => {
+                const errors = await capture('error', () =>
+                    enhanceOn(byId('no-events-root'), [{ emc: '/tests/enhance-on-fixtures/emc-no-events.json' }])
+                );
+                expect(errors.filter(e => e.includes('no events')).length).toBe(1);
+            });
+
+            await test('shadow DOM: enhanceOn(document) doesn\'t reach in; enhanceOn(shadowRoot) does', async () => {
+                const shadowRoot = byId('shadow-host').attachShadow({ mode: 'open' });
+                shadowRoot.innerHTML = '<div role="tablist"><span>Tab</span></div>';
+                const inner = shadowRoot.querySelector('[role=tablist]');
+                const docLevel = new AbortController();
+                await enhanceOn(document, [{ emc: EMC }], { signal: docLevel.signal });
+                inner.querySelector('span').click();
+                await wait(80);
+                expect(fixture(inner)).toBe(undefined);
+                docLevel.abort();
+
+                const shadowLevel = new AbortController();
+                await enhanceOn(shadowRoot, [{ emc: EMC }], { signal: shadowLevel.signal });
+                inner.querySelector('span').click();
+                const instance = await resolvedFixture(inner);
+                expect(instance.handed[0].origin).toBe(inner.querySelector('span'));
+                shadowLevel.abort();
+            });
+
+            await test('the enhanceOn option of assignGingerly', async () => {
+                const controller = new AbortController();
+                assignGingerly(byId('option-root'), {}, { enhanceOn: [{ emc: EMC }], signal: controller.signal });
+                const el = byId('tabs-option');
+                await until(() => { el.click(); return fixture(el) !== undefined; });
+                await resolvedFixture(el);
+                controller.abort();
+            });
+
+            await test('the enhanceOn option of assignFrom (whenSettled waits for the listeners)', async () => {
+                const controller = new AbortController();
+                const target = byId('option-root-2');
+                assignFrom(target, {}, { from: {}, enhanceOn: [{ emc: EMC }], signal: controller.signal });
+                await whenSettled(target);
+                const el = byId('tabs-option-2');
+                el.click();
+                const instance = await resolvedFixture(el);
+                expect(instance.handed.length).toBe(1);
+                controller.abort();
+            });
+        }
+
+        const total = passed + failed;
+        document.getElementById('status').innerHTML =
+            `<span class="${failed === 0 ? 'pass' : 'fail'}">${passed}/${total} tests passed</span>`;
+        const resultsEl = document.getElementById('results');
+        for (const result of results) {
+            const div = document.createElement('div');
+            div.className = `test-item ${result.status}`;
+            div.innerHTML = `<strong>${result.status === 'pass' ? '✓' : '✗'}</strong> ${result.name}${result.error ? `<div class="error">${result.error}</div>` : ''}`;
+            resultsEl.appendChild(div);
+        }
+        const completeEl = document.getElementById('test-complete');
+        completeEl.setAttribute('data-passed', passed.toString());
+        completeEl.setAttribute('data-failed', failed.toString());
+        completeEl.setAttribute('data-total', total.toString());
+    </script>
+</body>
+</html>

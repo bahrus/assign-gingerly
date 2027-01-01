@@ -35,19 +35,9 @@ import { findClassPrototypeInPath } from './utils/findClassPrototypeInPath.js';
  */
 export async function enhanceAll(target, configs, permissionProcessor) {
     for (const config of configs) {
-        // Validate EMC path unless cross-domain imports are explicitly permitted
-        if (!permissionProcessor?.crossDomainImports && !isAllowedImportPath(config.emc)) {
-            throw new Error(`enhanceAll: EMC path "${config.emc}" is a cross-domain URL. ` +
-                `Only same-origin paths or import-map-covered specifiers are allowed by default. ` +
-                `Pass { crossDomainImports: true } in permissionProcessor to override.`);
-        }
-        // 1. Import the EMC JSON
-        const emcModule = await import(config.emc, { with: { type: 'json' } });
-        const emc = emcModule.default ?? emcModule;
+        // 1. Import the EMC JSON (checked against the allowed-import policy)
+        const emc = await loadEMC(config.emc, permissionProcessor, 'enhanceAll');
         const { enhConfig } = emc;
-        if (!enhConfig) {
-            throw new Error(`enhanceAll: EMC at "${config.emc}" does not contain an enhConfig field`);
-        }
         // 2. Determine the selector
         const selector = config.matching ?? enhConfig.matching ?? '*';
         // 3. Find matching elements
@@ -70,6 +60,26 @@ export async function enhanceAll(target, configs, permissionProcessor) {
     }
 }
 /**
+ * Import an EMC JSON file, after checking its path against the allowed-import
+ * policy (unless `permissionProcessor.crossDomainImports`). Throws if the path
+ * isn't allowed or the EMC has no `enhConfig`. Shared with enhanceOn.
+ *
+ * @param caller - Name used in error messages
+ */
+export async function loadEMC(emcPath, permissionProcessor, caller) {
+    if (!permissionProcessor?.crossDomainImports && !isAllowedImportPath(emcPath)) {
+        throw new Error(`${caller}: EMC path "${emcPath}" is a cross-domain URL. ` +
+            `Only same-origin paths or import-map-covered specifiers are allowed by default. ` +
+            `Pass { crossDomainImports: true } in permissionProcessor to override.`);
+    }
+    const emcModule = await import(emcPath, { with: { type: 'json' } });
+    const emc = emcModule.default ?? emcModule;
+    if (!emc.enhConfig) {
+        throw new Error(`${caller}: EMC at "${emcPath}" does not contain an enhConfig field`);
+    }
+    return emc;
+}
+/**
  * Resolve the enhancement's registry item from EMC enhConfig.
  * If not already registered, dynamically imports the spawn module and registers it.
  *
@@ -77,7 +87,7 @@ export async function enhanceAll(target, configs, permissionProcessor) {
  * class and the EMC's `customData` added, so it matches what an enhancement's own
  * def.js and be-hive register: the spawned instance sees `ctx.config.customData`.
  */
-async function resolveAndRegister(enhConfig, customData, target) {
+export async function resolveAndRegister(enhConfig, customData, target) {
     const { enhKey, spawn: spawnPath } = enhConfig;
     // Get the enhancement registry for this element's scope
     const registry = target.customElementRegistry?.enhancementRegistry

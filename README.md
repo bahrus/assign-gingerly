@@ -3865,6 +3865,75 @@ assignGingerly(shadowRoot, {
 - Requires JSON module import support (`import ... with { type: 'json' }`).
 - Enhancement modules are loaded lazily — zero cost until `enhance` is used.
 
+## Enhancing on first interaction with `enhanceOn`
+
+Many enhancements only ever react to events: a tab list does nothing until a click, a focus, or a find-in-page match. For those, the first event can be the discovery. `enhanceOn` puts one capture-phase listener per event type on a root. When an event comes from inside an element that matches the enhancement's selector and isn't enhanced yet, it spawns the enhancement there and hands it the event. No observer runs, nothing is loaded until the user interacts, and content added later is covered.
+
+```JavaScript
+import 'assign-gingerly/object-extension.js';
+import { enhanceOn } from 'assign-gingerly/enhanceOn.js';
+
+const controller = new AbortController();
+await enhanceOn(document, [
+    { emc: 'be-selective/emc.json', event: ['click', 'focusin'] },
+], { signal: controller.signal });
+```
+
+The same, as an option of `assignGingerly` / `assignFrom`, with the target as the root:
+
+```JavaScript
+assignFrom(shadowRoot, pattern, {
+    from: vm,
+    enhanceOn: [{ emc: 'be-selective/emc.json', event: 'click' }],
+    signal,
+});
+```
+
+**Configuration** (plain JSON; each field but `emc` overrides the EMC's default):
+
+| Field | Type | Description | EMC default |
+|-------|------|-------------|-------------|
+| `emc` | `string` | Path to the EMC JSON file | |
+| `event` | `string \| SpawnOnEvent \| Array<…>` | The event(s) that start the enhancement. A string means "the nearest match around the event's target". `{ type, locate }` says how to find the match | `enhConfig.spawnOn.events` |
+| `matching` | `string?` | CSS selector for the elements to enhance | `enhConfig.matching` |
+| `handOff` | `string?` | Name of the instance method that receives the triggering events | `enhConfig.spawnOn.handOff` |
+| `preload` | `'idle' \| false` | `'idle'` imports the spawn module in `requestIdleCallback`, so the first interaction doesn't wait for the network | `enhConfig.spawnOn.preload` |
+
+An enhancement's EMC can declare the defaults:
+
+```json
+{
+    "enhConfig": {
+        "enhKey": "beSelective",
+        "spawn": "be-selective/be-selective.js",
+        "matching": "[role=tablist]:not([be-selective=off]), [be-selective]:not([be-selective=off])",
+        "lifecycleKeys": { "resolved": "resolved" },
+        "spawnOn": {
+            "events": ["click", "focusin", { "type": "beforematch", "locate": "byIdrefs" }],
+            "handOff": "takeSpawnEvent"
+        }
+    }
+}
+```
+
+**`locate`:**
+
+- `'closest'` (the default): `closest(matching)` from the event's target.
+- `'byIdrefs'`: for events outside the group, such as `beforematch` on a hidden tab panel. `closest` first; then the elements the target's `aria-labelledby` names; then the elements whose `aria-controls` names the target's id.
+- `'static'`: `SpawnClass.locate(target, matching, root)` decides, once the module is loaded.
+
+**Handing the event over:** the instance's own listeners don't exist yet when the first event arrives. So each event is recorded at once, as `{ event, origin, matched }` (`origin` is `composedPath()[0]`), and queued per element. If the registry item has `lifecycleKeys.resolved`, `enhanceOn` waits for `enh.whenResolved`; otherwise it hands over right after spawning. Then it calls `instance[handOff](record)` for each queued event, in order. After that, the instance's own listeners take over, and later events aren't handed over. Events are never re-dispatched, and the dispatch is over by the time they're handed over, so `preventDefault()` has no effect. That's also why `keydown` makes a poor trigger.
+
+**Notes:**
+
+- The match is always in the root's own tree: at a document, a click inside a shadow root arrives retargeted to its host. A shadow root that wants the behavior calls `enhanceOn` on itself.
+- Without a `signal`, the listeners stay for the life of the page.
+- With no events in either the config or the EMC, an error is logged and that entry is skipped.
+- With no `handOff`, the events are dropped quietly. If `handOff` names a method the instance doesn't have, a warning is logged once per EMC.
+- An element already enhanced by something else (be-hive, say) is left alone. A failed import or spawn is logged once per EMC, not once per event.
+- The registry item is built as in `enhanceAll`: the whole `enhConfig` plus the EMC's `customData`. `withAttrs` options in the markup are parsed.
+- The same EMC path check as `enhanceAll`, and the same requirement: `element.customElementRegistry` (Chrome 146+).
+
 ## Custom Assignment with `static assignTo` Protocol
 
 As [introduced earlier](#example-3b---class-instances-are-normally-replaced), classes can opt into custom assignment behavior by defining a `static assignTo` method. When `assignGingerly` encounters a property whose current value is an instance of such a class, it delegates the assignment to `assignTo` instead of performing the default merge/replace logic. This section covers the full API, method signature, and advanced use cases.

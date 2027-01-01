@@ -24,6 +24,7 @@ import { withSnippetProtocol } from './handlers/snippets.js';
 import {IAssignGingerlyOptions} from './types/assign-gingerly/types.js';
 import assignGingerly from './assignGingerly.js';
 import type { PermissionProcessor, PipeEntries, AssignFromHandler, AssignFromHandlerConstructor } from './types/assign-gingerly/types.js';
+import { isEventRoot } from './utils/isEventRoot.js';
 import {
   assignFrom, expandSubstitutions, categorizeKeys, handleSpreads, isHandlerCommand, loadHandlerCommands, parseMultiInvokeCommand
 } from './assignFrom.js';
@@ -222,6 +223,12 @@ export async function assignFromAsync(
   if (options.enhance && options.enhance.length > 0) {
     const { enhanceAll } = await import('./enhanceAll.js');
     await enhanceAll(target, options.enhance, permissionProcessor);
+  }
+
+  // Enhance on first interaction — resolves once the listeners are attached
+  if (options.enhanceOn && options.enhanceOn.length > 0 && isEventRoot(target)) {
+    const { enhanceOn } = await import('./enhanceOn.js');
+    await enhanceOn(target, options.enhanceOn, { signal: options.signal, permissionProcessor });
   }
 
   return target;

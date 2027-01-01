@@ -1,0 +1,18 @@
+{
+    "enhConfig": {
+        "enhKey": "beOnFixture",
+        "spawn": "/tests/enhance-on-fixtures/spawn.js",
+        "matching": "[role=tablist]:not([be-on-fixture=off]), [be-on-fixture]:not([be-on-fixture=off])",
+        "lifecycleKeys": { "resolved": "resolved" },
+        "spawnOn": {
+            "events": ["click", { "type": "beforematch", "locate": "byIdrefs" }],
+            "handOff": "takeSpawnEvent"
+        },
+        "withAttrs": {
+            "base": "be-on-fixture",
+            "followsFocus": "${base}-follows-focus",
+            "_followsFocus": { "instanceOf": "Boolean" }
+        }
+    },
+    "customData": { "marker": "from-emc" }
+}

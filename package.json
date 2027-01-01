@@ -173,6 +173,10 @@
       "types": "./enhanceAll.ts",
       "default": "./enhanceAll.js"
     },
+    "./enhanceOn.js": {
+      "types": "./enhanceOn.ts",
+      "default": "./enhanceOn.js"
+    },
     "./assignPermissions/isAllowedImportPath.js": {
       "types": "./assignPermissions/isAllowedImportPath.ts",
       "default": "./assignPermissions/isAllowedImportPath.js"

@@ -21,6 +21,7 @@ import { SYNC_OPS } from './syncOps/registry.js';
 import { isJoinValue, join } from './syncOps/join.js';
 import { withSnippetProtocol } from './handlers/snippets.js';
 import type { PermissionProcessor, AssignFromOptions, AssignFromHandler, AssignFromHandlerConstructor } from './types/assign-gingerly/types.js';
+import { isEventRoot } from './utils/isEventRoot.js';
 
 // Re-export types for consumers
 export type { AssignFromOptions, AssignFromHandler, AssignFromHandlerConstructor };
@@ -747,6 +748,14 @@ export function assignFrom(
   if (options.enhance && options.enhance.length > 0) {
     trackPending(target, import('./enhanceAll.js').then(({ enhanceAll }) =>
       enhanceAll(target, options.enhance!, permissionProcessor)
+    ));
+  }
+
+  // Enhance on first interaction — listeners on the target; fire-and-forget (async)
+  if (options.enhanceOn && options.enhanceOn.length > 0 && isEventRoot(target)) {
+    const { enhanceOn: configs, signal } = options;
+    trackPending(target, import('./enhanceOn.js').then(({ enhanceOn }) =>
+      enhanceOn(target, configs, { signal, permissionProcessor })
     ));
   }
 

@@ -1,0 +1,8 @@
+{
+    "enhConfig": {
+        "enhKey": "bePreloadFixture",
+        "spawn": "/tests/enhance-on-fixtures/spawn-preload.js",
+        "matching": "[data-preload]",
+        "spawnOn": { "events": ["click"], "preload": "idle" }
+    }
+}

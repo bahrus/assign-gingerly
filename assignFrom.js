@@ -19,6 +19,7 @@ import { resolveLhsPath } from './utils/resolveLhsPath.js';
 import { SYNC_OPS } from './syncOps/registry.js';
 import { isJoinValue, join } from './syncOps/join.js';
 import { withSnippetProtocol } from './handlers/snippets.js';
+import { isEventRoot } from './utils/isEventRoot.js';
 /**
  * Supported substitution variables and their option keys.
  */
@@ -719,6 +720,11 @@ export function assignFrom(target, pattern, options, permissionProcessor) {
     // Process bulk enhancements — fire-and-forget (async); whenSettled(target) awaits them
     if (options.enhance && options.enhance.length > 0) {
         trackPending(target, import('./enhanceAll.js').then(({ enhanceAll }) => enhanceAll(target, options.enhance, permissionProcessor)));
+    }
+    // Enhance on first interaction — listeners on the target; fire-and-forget (async)
+    if (options.enhanceOn && options.enhanceOn.length > 0 && isEventRoot(target)) {
+        const { enhanceOn: configs, signal } = options;
+        trackPending(target, import('./enhanceOn.js').then(({ enhanceOn }) => enhanceOn(target, configs, { signal, permissionProcessor })));
     }
     return target;
 }

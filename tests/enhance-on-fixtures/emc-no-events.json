@@ -1,0 +1,7 @@
+{
+    "enhConfig": {
+        "enhKey": "beNoEventsFixture",
+        "spawn": "/tests/enhance-on-fixtures/spawn-preload.js",
+        "matching": "[data-no-events]"
+    }
+}
